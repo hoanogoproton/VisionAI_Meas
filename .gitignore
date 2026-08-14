@@ -19,6 +19,7 @@ dist/
 output/
 images/
 plans/
+models/
 batch_results_*.csv
 debug_*.png
 
