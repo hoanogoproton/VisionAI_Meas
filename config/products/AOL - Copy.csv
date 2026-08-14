@@ -1,0 +1,5 @@
+roi_id,model_name,class_id,class_name,compare_x_min,compare_y_min,compare_x_max,compare_y_max,confidence,check_mode,min_count,max_count
+roi_001,AOL,1,San pham OK,368,435,1217,760,0.21,count,1,1
+roi_002,AOL,0,Loi khong dung dich,412,455,695,734,0.21,count,0,0
+roi_003,AOL,0,Loi khong dung dich,568,456,983,737,0.21,count,0,0
+roi_004,AOL,0,Loi khong dung dich,860,456,1283,737,0.21,count,0,0

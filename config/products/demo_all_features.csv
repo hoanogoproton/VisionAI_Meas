@@ -1,0 +1,8 @@
+roi_id,camera,model_name,class_id,class_name,detect_x_min,detect_y_min,detect_x_max,detect_y_max,compare_x_min,compare_y_min,compare_x_max,compare_y_max,confidence,check_mode,min_count,max_count,keypoint_idx_1,keypoint_idx_2,expected_angle,angle_tolerance,width_min_mm,width_max_mm,aruco_marker_size_mm,aruco_dict,aruco_id,require_aruco,trim_fraction,p_low,p_high,com_index,seg_params_json,fix_x1,fix_y1,fix_x2,fix_y2,model_path2,class_id2,length_min_mm,length_max_mm,bbox_area_min_mm2,bbox_area_max_mm2
+roi_001,CAM1,MarkF,0,mark,1800,1686,2207,2048,1815,1694,2186,2039,0.29,compare,,,0,3,120,20,,,,,,,,,,1,,,,,,,,,
+roi_002,CAM2,ClampV1,0,black_clamp,1092,1241,1733,1848,1096,1257,1720,1836,0.36,count,2,2,,,,,,,,,,,,,,2,,,,,,,,,
+roi_003,CAM3,ClampV1,0,black_clamp,500,300,900,700,520,320,880,680,0.3,forbidden,,,,,,,,,,,,,,,,3,,,,,,,,,
+roi_004,CAM1,DoCot,0,DoCot,1838,1114,2190,1481,1849,1130,2178,1465,0.25,measure_width,,,,,,,15,25,50,DICT_4X4_50,,TRUE,0.1,10,90,4,,,,,,,,,
+roi_005,CAM2,DoCot,0,DoCot,100,100,500,500,110,110,480,480,0.25,measure_thickness,,,,,,,1.5,2.5,50,DICT_4X4_50,0,,0.1,10,90,5,config/seg_params.json,50,50,450,450,,,,
+roi_006,CAM3,DoCot,0,DoCot,200,200,600,600,210,210,580,580,0.25,measure_length,,,,,,,,,50,DICT_4X4_50,0,,0.2,10,90,6,,,,,,,,50,150
+roi_007,CAM4,DoCot,0,DoCot,300,300,700,700,310,310,680,680,0.25,fixed_length,,,,,,,,,50,DICT_4X4_50,0,,0.2,10,90,7,config/seg_params.json,50,50,650,650,EndpointDetect,0,80,120
