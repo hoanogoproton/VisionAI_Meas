@@ -26,10 +26,6 @@ debug_*.png
 # Models (large binaries)
 models/*.pt
 
-# Config containing params / secrets
-config/params_*.json
-config/seg_params*.json
-
 # Editor / OS
 .vscode/
 .idea/
