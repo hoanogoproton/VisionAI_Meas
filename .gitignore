@@ -17,7 +17,7 @@ dist/
 
 # Project output / generated data
 output/
-images/process_temp/
+images/
 plans/
 batch_results_*.csv
 debug_*.png
