@@ -101,6 +101,7 @@ def load_product_csv(csv_path):
         for index, row in enumerate(reader, start=1):
             try:
                 rule = {
+                    "_csv_path": os.path.abspath(csv_path),
                     "roi_id": row["roi_id"].strip(),
                     "camera": row["camera"].strip(),
                     "model_name": row["model_name"].strip(),

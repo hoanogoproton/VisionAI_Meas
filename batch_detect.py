@@ -17,13 +17,13 @@ from modules.wire_measure import (
     detect_aruco_scale, measure_wire_from_crop, measure_thickness_in_roi,
 )
 from modules.segmentation import (
-    segment_black_wires_white_bg, load_params_json,
+    segment_objects, load_rule_seg_params, get_default_seg_params_path,
     measure_thickness as seg_measure_thickness,
 )
 from modules.length_measure import measure_length_from_mask, measure_fixed_length
 from modules.result_manager import build_signal_summary
 
-DEFAULT_SEG_PARAMS = "config/seg_params.json"
+DEFAULT_SEG_PARAMS = get_default_seg_params_path()
 
 CSV_COLUMNS = [
     "image_file", "roi_id", "camera", "model_name", "class_name", "check_mode",
@@ -204,12 +204,9 @@ def run_single_image(image_path, image_fname, camera, roi_rules):
                         if csv_px_per_mm is not None:
                             px_per_mm = csv_px_per_mm
 
-                seg_params_path = rule.get("seg_params_json")
-                if not seg_params_path:
-                    seg_params_path = DEFAULT_SEG_PARAMS
-                seg_params = load_params_json(seg_params_path)
+                seg_params = load_rule_seg_params(rule, DEFAULT_SEG_PARAMS)
 
-                crop_mask = segment_black_wires_white_bg(roi_data["detect_image"], params=seg_params)
+                crop_mask = segment_objects(roi_data["detect_image"], params=seg_params)
 
                 fix_x1 = rule.get("fix_x1")
                 fix_y1 = rule.get("fix_y1")
@@ -315,12 +312,9 @@ def run_single_image(image_path, image_fname, camera, roi_rules):
                         if csv_px_per_mm is not None:
                             px_per_mm = csv_px_per_mm
 
-                seg_params_path = rule.get("seg_params_json")
-                if not seg_params_path:
-                    seg_params_path = DEFAULT_SEG_PARAMS
-                seg_params = load_params_json(seg_params_path)
+                seg_params = load_rule_seg_params(rule, DEFAULT_SEG_PARAMS)
 
-                crop_mask = segment_black_wires_white_bg(roi_data["detect_image"], params=seg_params)
+                crop_mask = segment_objects(roi_data["detect_image"], params=seg_params)
 
                 fix_x1 = rule.get("fix_x1")
                 fix_y1 = rule.get("fix_y1")

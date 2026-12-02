@@ -15,7 +15,7 @@ from modules.log_input import LogBarcodeReader
 from modules.config_loader import load_config
 from modules.csv_loader import build_product_signal_plan
 from modules.wire_measure import detect_aruco_scale, measure_wire_from_crop, draw_measurement, draw_aruco_scale, measure_thickness_in_roi
-from modules.segmentation import segment_black_wires_white_bg, load_params_json, measure_thickness as seg_measure_thickness
+from modules.segmentation import segment_objects, load_rule_seg_params, measure_thickness as seg_measure_thickness
 from modules.length_measure import measure_length_from_mask, measure_fixed_length
 import os
 import time
@@ -330,12 +330,9 @@ def run_detection_for_cam(cam: str, image, roi_rules: list, batch_num: int) -> t
                             px_per_mm = csv_px_per_mm
                             log_message(f"  [ARUCO] ROI {rule['roi_id']} using CSV px_per_mm: {csv_px_per_mm:.4f} px/mm")
 
-                seg_params_path = rule.get("seg_params_json")
-                if not seg_params_path:
-                    seg_params_path = cfg.get("segmentation", {}).get("default_params")
-                seg_params = load_params_json(seg_params_path)
+                seg_params = load_rule_seg_params(rule, cfg.get("segmentation", {}).get("default_params") or "config/seg_params.json")
 
-                crop_mask = segment_black_wires_white_bg(roi_data["detect_image"], params=seg_params)
+                crop_mask = segment_objects(roi_data["detect_image"], params=seg_params)
 
                 fix_x1 = rule.get("fix_x1")
                 fix_y1 = rule.get("fix_y1")
@@ -449,12 +446,9 @@ def run_detection_for_cam(cam: str, image, roi_rules: list, batch_num: int) -> t
                             px_per_mm = csv_px_per_mm
                             log_message(f"  [ARUCO] ROI {rule['roi_id']} using CSV px_per_mm: {csv_px_per_mm:.4f} px/mm")
 
-                seg_params_path = rule.get("seg_params_json")
-                if not seg_params_path:
-                    seg_params_path = cfg.get("segmentation", {}).get("default_params")
-                seg_params = load_params_json(seg_params_path)
+                seg_params = load_rule_seg_params(rule, cfg.get("segmentation", {}).get("default_params") or "config/seg_params.json")
 
-                crop_mask = segment_black_wires_white_bg(roi_data["detect_image"], params=seg_params)
+                crop_mask = segment_objects(roi_data["detect_image"], params=seg_params)
 
                 fix_x1 = rule.get("fix_x1")
                 fix_y1 = rule.get("fix_y1")

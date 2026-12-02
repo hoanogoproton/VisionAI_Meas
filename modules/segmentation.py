@@ -2,10 +2,14 @@ import cv2
 import numpy as np
 import json
 import os
+from copy import deepcopy
+from pathlib import Path
 from skimage.morphology import skeletonize
 
 
 DEFAULT_PARAMS = {
+    "segmentation_mode": "legacy",
+    "color_patterns": [],
     "blur_r": 2,
 
     "h_min": 0,
@@ -40,35 +44,94 @@ DEFAULT_PARAMS = {
 }
 
 
-def load_params_json(params_path=None):
-    params = DEFAULT_PARAMS.copy()
+def resolve_params_path(params_path, csv_path=None):
+    """Keep CWD-relative legacy paths; also support CSV-relative portable recipes."""
+    path = Path(params_path).expanduser()
+    candidates = [path]
+    if not path.is_absolute():
+        if csv_path:
+            csv_dir = Path(csv_path).resolve().parent
+            candidates += [csv_dir / path]
+            candidates += [parent / path for parent in csv_dir.parents]
+        import sys
+        app_dir = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+        candidates.append(app_dir / path)
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate.resolve())
+    return str(path)
 
-    if params_path is None:
-        print("[INFO] Khong dung params.json, su dung DEFAULT_PARAMS.")
-        return params
 
-    if not os.path.exists(params_path):
-        print(f"[WARNING] Khong tim thay params.json: {params_path}")
-        print("[INFO] Su dung DEFAULT_PARAMS.")
-        return params
+def get_default_seg_params_path():
+    """Use the same config.yaml default in editor and batch as the online app."""
+    from modules.config_loader import load_config
+    config = load_config(resolve_params_path("config/config.yaml"))
+    return config.get("segmentation", {}).get("default_params") or "config/seg_params.json"
 
-    with open(params_path, "r", encoding="utf-8") as f:
-        loaded_params = json.load(f)
 
-    for k, v in loaded_params.items():
-        params[k] = v
-
-    for k in params.keys():
-        if params[k] is not None:
-            try:
-                params[k] = int(params[k])
-            except Exception:
-                pass
-
-    print("[INFO] Da load params.json:")
-    print(json.dumps(params, ensure_ascii=False, indent=4))
-
+def validate_seg_params(params):
+    """Reject malformed color recipes rather than silently measuring another object."""
+    if not isinstance(params, dict):
+        raise ValueError("Segmentation JSON must be an object.")
+    mode = str(params.get("segmentation_mode", "legacy")).lower()
+    if mode not in ("legacy", "color", "hsv", "rgb"):
+        raise ValueError("segmentation_mode must be legacy, color, hsv or rgb.")
+    patterns = params.get("color_patterns", [])
+    if not isinstance(patterns, list):
+        raise ValueError("color_patterns must be a list.")
+    for idx, pattern in enumerate(patterns):
+        if not isinstance(pattern, dict):
+            raise ValueError(f"Pattern {idx + 1} must be an object.")
+        if pattern.get("enabled", True) not in (True, False, 0, 1):
+            raise ValueError(f"Pattern {idx + 1}: enabled must be true/false.")
+        if not pattern.get("enabled", True):
+            continue
+        if str(pattern.get("mode", "HSV")).upper() not in ("HSV", "RGB"):
+            raise ValueError(f"Pattern {idx + 1}: mode must be HSV or RGB.")
+        hue_scale = pattern.get("hue_scale", 255)
+        if hue_scale not in (179, 255):
+            raise ValueError(f"Pattern {idx + 1}: hue_scale must be 179 or 255.")
+        for key in ("lower", "upper"):
+            vals = pattern.get(key)
+            if not isinstance(vals, (tuple, list)) or len(vals) != 3:
+                raise ValueError(f"Pattern {idx + 1}: {key} must contain 3 channel values.")
+            for ch, value in enumerate(vals):
+                limit = hue_scale if ch == 0 and str(pattern.get("mode", "HSV")).upper() == "HSV" else 255
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value or not 0 <= value <= limit:
+                    raise ValueError(f"Pattern {idx + 1}: invalid {key} channel {ch + 1}.")
+        first = 1 if str(pattern.get("mode", "HSV")).upper() == "HSV" else 0
+        if any(pattern["lower"][ch] > pattern["upper"][ch] for ch in range(first, 3)):
+            raise ValueError(f"Pattern {idx + 1}: Lower must not exceed Upper (except Hue wrap).")
+    if mode != "legacy" and not any(p.get("enabled", True) for p in patterns):
+        raise ValueError("Enable at least one color pattern.")
     return params
+
+
+def load_params_json(params_path=None):
+    params = deepcopy(DEFAULT_PARAMS)
+    if not params_path or not os.path.exists(params_path):
+        if params_path:
+            print(f"[WARNING] Khong tim thay params.json: {params_path}; su dung DEFAULT_PARAMS.")
+        return params
+    with open(params_path, "r", encoding="utf-8-sig") as f:
+        loaded = json.load(f)
+    if not isinstance(loaded, dict):
+        raise ValueError("Segmentation JSON must be an object.")
+    # Flat legacy numeric strings remain supported; nested patterns are not coerced.
+    for key, value in loaded.items():
+        if key in DEFAULT_PARAMS and isinstance(DEFAULT_PARAMS[key], int) and value is not None:
+            value = int(value)
+        params[key] = value
+    validate_seg_params(params)
+    return params
+
+
+def load_rule_seg_params(rule, default_path=None):
+    explicit = rule.get("seg_params_json")
+    path = resolve_params_path(explicit or default_path, rule.get("_csv_path")) if (explicit or default_path) else None
+    if explicit and not os.path.isfile(path):
+        raise FileNotFoundError(f"Segmentation JSON not found: {explicit}")
+    return load_params_json(path)
 
 
 def fill_holes(mask):
@@ -159,11 +222,11 @@ def make_kernel(radius):
     return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
 
 
-def segment_black_wires_white_bg(image_bgr, params=None, return_debug=False):
+def _segment_legacy_black_wires_white_bg(image_bgr, params=None, return_debug=False):
     if params is None:
-        params = DEFAULT_PARAMS.copy()
+        params = deepcopy(DEFAULT_PARAMS)
     else:
-        merged = DEFAULT_PARAMS.copy()
+        merged = deepcopy(DEFAULT_PARAMS)
         merged.update(params)
         params = merged
 
@@ -323,6 +386,65 @@ def segment_black_wires_white_bg(image_bgr, params=None, return_debug=False):
         return wire_mask, debug
 
     return wire_mask
+
+
+def segment_objects(image_bgr, params=None, return_debug=False):
+    """Shared segmentation for tuner, online processing and batch."""
+    merged = deepcopy(DEFAULT_PARAMS)
+    if params is not None:
+        merged.update(params)
+    mode = str(merged.get("segmentation_mode", "legacy")).lower()
+    if mode == "legacy":
+        return _segment_legacy_black_wires_white_bg(image_bgr, merged, return_debug)
+    validate_seg_params(merged)
+    if image_bgr is None or image_bgr.size == 0:
+        raise ValueError("Detect ROI is empty.")
+    if image_bgr.ndim != 3 or image_bgr.shape[2] != 3:
+        raise ValueError("Expected a BGR image with 3 channels.")
+    blur_r = max(0, int(merged["blur_r"]))
+    img = cv2.GaussianBlur(image_bgr, (2 * blur_r + 1, 2 * blur_r + 1), 0) if blur_r else image_bgr
+    hsv_native = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    hsv255 = hsv_native.copy()
+    hsv255[:, :, 0] = (hsv_native[:, :, 0].astype(np.float32) * 255 / 179).astype(np.uint8)
+    rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+    raw = np.zeros(img.shape[:2], dtype=np.uint8)
+    pattern_masks = []
+    for pattern in merged["color_patterns"]:
+        if not pattern.get("enabled", True):
+            continue
+        is_hsv = str(pattern.get("mode", "HSV")).upper() == "HSV"
+        source = (hsv_native if pattern.get("hue_scale", 255) == 179 else hsv255) if is_hsv else rgb
+        lo = np.array(pattern["lower"], dtype=np.uint8)
+        hi = np.array(pattern["upper"], dtype=np.uint8)
+        if is_hsv and lo[0] > hi[0]:  # Hue wraps across red at 0.
+            hi_a = hi.copy()
+            hi_a[0] = pattern.get("hue_scale", 255)
+            lo_b = lo.copy()
+            lo_b[0] = 0
+            mask = cv2.bitwise_or(cv2.inRange(source, lo, hi_a), cv2.inRange(source, lo_b, hi))
+        else:
+            mask = cv2.inRange(source, lo, hi)
+        raw = cv2.bitwise_or(raw, mask)
+        pattern_masks.append(mask)
+    mask = raw.copy()
+    for operation, prefix in ((cv2.MORPH_OPEN, "open"), (cv2.MORPH_CLOSE, "close")):
+        radius, iterations = int(merged[prefix + "_r"]), int(merged[prefix + "_iter"])
+        if radius > 0 and iterations > 0:
+            mask = cv2.morphologyEx(mask, operation, make_kernel(radius), iterations=iterations)
+    if int(merged["use_fill_holes"]):
+        mask = fill_holes(mask)
+    mask = keep_wire_like_components(
+        mask, min_area=max(0, int(merged["min_area"])),
+        min_len=max(0, int(merged["min_len"])),
+        min_ratio=max(0, float(merged["min_ratio_x10"]) / 10.0),
+    )
+    debug = {"raw_color_mask": raw, "pattern_masks": pattern_masks, "wire_mask": mask}
+    return (mask, debug) if return_debug else mask
+
+
+def segment_black_wires_white_bg(image_bgr, params=None, return_debug=False):
+    """Backward-compatible entry point, now dispatches legacy and color recipes."""
+    return segment_objects(image_bgr, params=params, return_debug=return_debug)
 
 
 def measure_thickness(mask, px_per_mm=None):
@@ -511,7 +633,7 @@ def save_debug_images(image_bgr, mask, dist, skeleton, debug=None, params=None):
     )
     cv2.imwrite(os.path.join(output_dir, "04_yellow_contour.png"), contour_img)
 
-    if debug is not None:
+    if debug is not None and "green_mask" in debug:
         cv2.imwrite(os.path.join(output_dir, "05_green_mask.png"), debug["green_mask"])
         cv2.imwrite(os.path.join(output_dir, "06_not_green.png"), debug["not_green"])
         cv2.imwrite(os.path.join(output_dir, "07_dark_core.png"), debug["dark_core"])

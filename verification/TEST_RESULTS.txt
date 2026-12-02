@@ -1,0 +1,9 @@
+Command: python -m pytest verification -q --color=no
+
+..............................................................           [100%]
+62 passed in 1.70s
+
+GUI runtime: not executed (PySide6 unavailable).
+Online/batch branch tests execute actual AST-loaded processing functions without Qt, YOLO startup, hardware, or COM.
+Sampling helper tests and AST-extracted tuner hooks are not live GUI mouse tests.
+EXE: not built.

@@ -6,10 +6,14 @@ from pathlib import Path
 import cv2
 
 from PySide6.QtCore import Qt, QRectF, Signal, QThread
+
+from seg_tuner_dialog import SegTunerDialog
+from modules.segmentation import load_params_json, resolve_params_path, validate_seg_params, get_default_seg_params_path
 from PySide6.QtGui import QAction, QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QFileDialog,
     QFormLayout,
     QGraphicsItem,
@@ -300,17 +304,35 @@ class YoloWorker(QThread):
     completed = Signal(list)
     failed = Signal(str)
 
-    def __init__(self, model_path: str, image_path: str):
+    def __init__(self, model_path: str, image_path: str, crop_roi: tuple = None):
         super().__init__()
         self.model_path = model_path
         self.image_path = image_path
+        self.crop_roi = crop_roi
 
     def run(self):
         try:
             from ultralytics import YOLO
 
+            import cv2
+
+            img = cv2.imread(self.image_path)
+
+            if img is None:
+                self.failed.emit("Không thể đọc ảnh.")
+                return
+
+            offset_x = 0
+            offset_y = 0
+
+            if self.crop_roi is not None:
+                x1, y1, x2, y2 = self.crop_roi
+                img = img[y1:y2, x1:x2]
+                offset_x = x1
+                offset_y = y1
+
             model = YOLO(self.model_path)
-            results = model(self.image_path, verbose=False)
+            results = model(img, verbose=False)
 
             detections = []
 
@@ -332,10 +354,10 @@ class YoloWorker(QThread):
 
                     detections.append(
                         {
-                            "x1": float(xyxy[0]),
-                            "y1": float(xyxy[1]),
-                            "x2": float(xyxy[2]),
-                            "y2": float(xyxy[3]),
+                            "x1": float(xyxy[0]) + offset_x,
+                            "y1": float(xyxy[1]) + offset_y,
+                            "x2": float(xyxy[2]) + offset_x,
+                            "y2": float(xyxy[3]) + offset_y,
                             "confidence": confidence,
                             "class_id": class_id,
                             "class_name": class_name,
@@ -704,6 +726,7 @@ class RoiInspectorMainWindow(QMainWindow):
 
         self.form_widgets = {}
         self.seg_params_browse_button = None
+        self.seg_params_tune_button = None
 
         self._build_ui()
         self._create_toolbar()
@@ -951,7 +974,7 @@ class RoiInspectorMainWindow(QMainWindow):
                 path_edit.setEnabled(False)
 
                 path_edit.setPlaceholderText(
-                    "Chọn file seg_params JSON..."
+                    "JSON: Legacy hoặc Color HSV/RGB..."
                 )
 
                 browse_button = QPushButton("Chọn...")
@@ -959,6 +982,10 @@ class RoiInspectorMainWindow(QMainWindow):
                 browse_button.clicked.connect(
                     self.browse_seg_params_json
                 )
+
+                tune_button = QPushButton("Tune HSV/RGB...")
+                tune_button.setEnabled(False)
+                tune_button.clicked.connect(self.open_seg_tuner)
 
                 row_widget = QWidget()
                 row_layout = QHBoxLayout(row_widget)
@@ -968,9 +995,11 @@ class RoiInspectorMainWindow(QMainWindow):
 
                 row_layout.addWidget(path_edit)
                 row_layout.addWidget(browse_button)
+                row_layout.addWidget(tune_button)
 
                 self.form_widgets[column] = path_edit
                 self.seg_params_browse_button = browse_button
+                self.seg_params_tune_button = tune_button
 
                 self.form_layout.addRow(column, row_widget)
 
@@ -1669,6 +1698,9 @@ class RoiInspectorMainWindow(QMainWindow):
             if self.seg_params_browse_button is not None:
                 self.seg_params_browse_button.setEnabled(False)
 
+            if self.seg_params_tune_button is not None:
+                self.seg_params_tune_button.setEnabled(False)
+
             return
 
         self.current_roi_label.setText(
@@ -1693,6 +1725,89 @@ class RoiInspectorMainWindow(QMainWindow):
 
         if self.seg_params_browse_button is not None:
             self.seg_params_browse_button.setEnabled(True)
+
+        if self.seg_params_tune_button is not None:
+            self.seg_params_tune_button.setEnabled(True)
+
+    def open_seg_tuner(self):
+        roi = self.current_roi()
+
+        if roi is None:
+            QMessageBox.warning(
+                self,
+                "Chưa chọn ROI",
+                "Hãy chọn ROI trước khi mở Tuner.",
+            )
+            return
+
+        if not self.image_path:
+            QMessageBox.warning(
+                self,
+                "Chưa có ảnh",
+                "Hãy import ảnh trước khi mở Tuner.",
+            )
+            return
+
+        detect_bbox = bbox_from_roi(roi, "detect")
+
+        if detect_bbox is None:
+            QMessageBox.warning(
+                self,
+                "Thiếu Detect ROI",
+                "ROI chưa có detect bounds. Vẽ detect ROI trước.",
+            )
+            return
+
+        # Use the edited path, not a stale row value. Never silently reset bad JSON.
+        current_path = safe_text(self.form_widgets["seg_params_json"].text())
+        initial_params = None
+        resolved_path = None
+        try:
+            if current_path:
+                resolved_path = resolve_params_path(current_path, getattr(self, "_imported_csv_path", None))
+                if not Path(resolved_path).is_file():
+                    raise FileNotFoundError(f"Không tìm thấy SegParams: {current_path}")
+                initial_params = load_params_json(resolved_path)
+            else:
+                default_path = resolve_params_path(get_default_seg_params_path())
+                initial_params = load_params_json(default_path)
+            dialog = SegTunerDialog(
+                parent=self,
+                image_path=self.image_path,
+                detect_roi=detect_bbox,
+                roi_id=roi.get("roi_id", "unknown"),
+                initial_params=initial_params,
+                params_path=resolved_path,
+                save_dir=str(Path(getattr(self, "_imported_csv_path", "")).parent / "seg_params")
+                         if getattr(self, "_imported_csv_path", None) else "config",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Không mở được SegParams Tuner", str(exc))
+            return
+
+        if dialog.exec() == QDialog.Accepted:
+            saved_path = dialog.get_saved_path()
+
+            if saved_path:
+                project_root = Path.cwd().resolve()
+
+                try:
+                    stored_path = Path(saved_path).resolve().relative_to(
+                        project_root
+                    ).as_posix()
+                except ValueError:
+                    stored_path = Path(saved_path).resolve().as_posix()
+
+                roi["seg_params_json"] = stored_path
+                self.form_widgets["seg_params_json"].setText(stored_path)
+
+                self._refresh_table()
+                self._refresh_property_form()
+
+                self.statusBar().showMessage(
+                    f"Đã gán seg_params_json: {stored_path}",
+                    5000,
+                )
 
     def browse_seg_params_json(self):
         roi = self.current_roi()
@@ -1728,8 +1843,8 @@ class RoiInspectorMainWindow(QMainWindow):
             return
 
         try:
-            with open(json_path, "r", encoding="utf-8") as file:
-                json.load(file)
+            with open(json_path, "r", encoding="utf-8-sig") as file:
+                validate_seg_params(json.load(file))
 
         except Exception as exc:
             QMessageBox.critical(
@@ -1926,23 +2041,44 @@ class RoiInspectorMainWindow(QMainWindow):
             )
             return
 
-        model_name = safe_text(self.model_combo.currentData())
+        roi = self.current_roi()
 
-        if not model_name:
-            roi = self.current_roi()
+        if roi is None:
+            QMessageBox.warning(
+                self,
+                "Chưa chọn ROI",
+                "Hãy chọn một ROI để chạy YOLO Preview.",
+            )
+            return
 
-            if roi is not None:
-                model_name = safe_text(
-                    roi.get("model_name", "")
-                )
+        detect_bbox = bbox_from_roi(roi, "detect")
 
+        if detect_bbox is None:
+            QMessageBox.warning(
+                self,
+                "Thiếu Detect ROI",
+                "ROI đang chọn chưa có Detect ROI. Vẽ Detect ROI trước.",
+            )
+            return
+
+        x1, y1, x2, y2 = detect_bbox
+
+        if x2 <= x1 or y2 <= y1:
+            QMessageBox.warning(
+                self,
+                "Detect ROI không hợp lệ",
+                "Detect ROI có kích thước không hợp lệ.",
+            )
+            return
+
+        model_name = safe_text(roi.get("model_name", ""))
         model = self.get_model_by_name(model_name)
 
         if model is None:
             QMessageBox.warning(
                 self,
                 "Chưa chọn model",
-                "Hãy import hoặc chọn model trước.",
+                "ROI chưa có model. Hãy gán model cho ROI trước.",
             )
             return
 
@@ -1958,9 +2094,15 @@ class RoiInspectorMainWindow(QMainWindow):
             return
 
         self.btn_preview.setEnabled(False)
-        self.statusBar().showMessage("Đang chạy YOLO Preview...")
+        self.statusBar().showMessage(
+            f"Đang chạy YOLO Preview trên Detect ROI ({x1},{y1})-({x2},{y2})..."
+        )
 
-        self.worker = YoloWorker(model_path, self.image_path)
+        self.worker = YoloWorker(
+            model_path,
+            self.image_path,
+            crop_roi=(int(x1), int(y1), int(x2), int(y2)),
+        )
 
         self.worker.completed.connect(self._on_yolo_completed)
         self.worker.failed.connect(self._on_yolo_failed)
@@ -2087,6 +2229,7 @@ class RoiInspectorMainWindow(QMainWindow):
             )
             return
 
+        self._imported_csv_path = str(Path(csv_path).resolve())
         self.rois = imported_rois
 
         for roi in self.rois:

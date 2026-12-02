@@ -1,0 +1,72 @@
+{
+    "segmentation_mode": "color",
+    "color_patterns": [
+        {
+            "enabled": true,
+            "mode": "HSV",
+            "lower": [
+                116,
+                14,
+                92
+            ],
+            "upper": [
+                177,
+                137,
+                238
+            ],
+            "hue_scale": 255
+        },
+        {
+            "enabled": false,
+            "mode": "HSV",
+            "lower": [
+                0,
+                0,
+                0
+            ],
+            "upper": [
+                255,
+                255,
+                255
+            ],
+            "hue_scale": 255
+        },
+        {
+            "enabled": false,
+            "mode": "HSV",
+            "lower": [
+                0,
+                0,
+                0
+            ],
+            "upper": [
+                255,
+                255,
+                255
+            ],
+            "hue_scale": 255
+        }
+    ],
+    "blur_r": 1,
+    "h_min": 1,
+    "h_max": 172,
+    "green_s_min": 208,
+    "green_v_min": 46,
+    "white_s_max": 102,
+    "white_v_min": 125,
+    "white_near_r": 48,
+    "dark_v_max": 97,
+    "glare_s_max": 69,
+    "glare_v_min": 71,
+    "glare_v_max": 170,
+    "near_r": 0,
+    "open_r": 1,
+    "open_iter": 1,
+    "close_r": 4,
+    "close_iter": 2,
+    "use_fill_holes": 1,
+    "min_area": 250,
+    "min_len": 45,
+    "min_ratio_x10": 18,
+    "line_thick": 2
+}

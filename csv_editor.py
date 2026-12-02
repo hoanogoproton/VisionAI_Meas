@@ -8,6 +8,7 @@ import cv2
 from PySide6.QtCore import Qt, QRectF, Signal, QThread
 
 from seg_tuner_dialog import SegTunerDialog
+from modules.segmentation import load_params_json, resolve_params_path, validate_seg_params, get_default_seg_params_path
 from PySide6.QtGui import QAction, QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -973,7 +974,7 @@ class RoiInspectorMainWindow(QMainWindow):
                 path_edit.setEnabled(False)
 
                 path_edit.setPlaceholderText(
-                    "Chọn file seg_params JSON..."
+                    "JSON: Legacy hoặc Color HSV/RGB..."
                 )
 
                 browse_button = QPushButton("Chọn...")
@@ -982,7 +983,7 @@ class RoiInspectorMainWindow(QMainWindow):
                     self.browse_seg_params_json
                 )
 
-                tune_button = QPushButton("Tune...")
+                tune_button = QPushButton("Tune HSV/RGB...")
                 tune_button.setEnabled(False)
                 tune_button.clicked.connect(self.open_seg_tuner)
 
@@ -1757,23 +1758,32 @@ class RoiInspectorMainWindow(QMainWindow):
             )
             return
 
-        current_path = safe_text(roi.get("seg_params_json", ""))
+        # Use the edited path, not a stale row value. Never silently reset bad JSON.
+        current_path = safe_text(self.form_widgets["seg_params_json"].text())
         initial_params = None
-
-        if current_path and Path(current_path).exists():
-            try:
-                with open(current_path, "r", encoding="utf-8") as f:
-                    initial_params = json.load(f)
-            except Exception:
-                initial_params = None
-
-        dialog = SegTunerDialog(
-            parent=self,
-            image_path=self.image_path,
-            detect_roi=detect_bbox,
-            roi_id=roi.get("roi_id", "unknown"),
-            initial_params=initial_params,
-        )
+        resolved_path = None
+        try:
+            if current_path:
+                resolved_path = resolve_params_path(current_path, getattr(self, "_imported_csv_path", None))
+                if not Path(resolved_path).is_file():
+                    raise FileNotFoundError(f"Không tìm thấy SegParams: {current_path}")
+                initial_params = load_params_json(resolved_path)
+            else:
+                default_path = resolve_params_path(get_default_seg_params_path())
+                initial_params = load_params_json(default_path)
+            dialog = SegTunerDialog(
+                parent=self,
+                image_path=self.image_path,
+                detect_roi=detect_bbox,
+                roi_id=roi.get("roi_id", "unknown"),
+                initial_params=initial_params,
+                params_path=resolved_path,
+                save_dir=str(Path(getattr(self, "_imported_csv_path", "")).parent / "seg_params")
+                         if getattr(self, "_imported_csv_path", None) else "config",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Không mở được SegParams Tuner", str(exc))
+            return
 
         if dialog.exec() == QDialog.Accepted:
             saved_path = dialog.get_saved_path()
@@ -1833,8 +1843,8 @@ class RoiInspectorMainWindow(QMainWindow):
             return
 
         try:
-            with open(json_path, "r", encoding="utf-8") as file:
-                json.load(file)
+            with open(json_path, "r", encoding="utf-8-sig") as file:
+                validate_seg_params(json.load(file))
 
         except Exception as exc:
             QMessageBox.critical(
@@ -2219,6 +2229,7 @@ class RoiInspectorMainWindow(QMainWindow):
             )
             return
 
+        self._imported_csv_path = str(Path(csv_path).resolve())
         self.rois = imported_rois
 
         for roi in self.rois:
