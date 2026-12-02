@@ -23,10 +23,10 @@
 #   - auto: Doc product code tu cong COM (dong, tu PLC/scanner)
 #   - log: Doc barcode moi nhat tu file log
 product:
-  mode: "manual"                           # "manual", "auto" hoac "log"
+  mode: "log"                           # "manual", "auto" hoac "log"
   
   # --- CHE DO MANUAL ---
-  code: "AOL"                          # Ma hang (chi dung khi mode=manual)
+  code: "roi_config"                          # Ma hang (chi dung khi mode=manual)
   
   # --- CHE DO AUTO ---
   com_input_port: "COM7"                   # Cong COM nhan product code

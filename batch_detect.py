@@ -672,12 +672,18 @@ def save_annotated_image(output_dir, image_fname, gui_items):
 
 def main():
     parser = argparse.ArgumentParser(description="Batch detect images from folder using product config CSV")
-    parser.add_argument("product_code", help="Product code (name of CSV in config/products/)")
-    parser.add_argument("image_folder", help="Folder containing images to process")
+    parser.add_argument("product_code", nargs="?", help="Product code (name of CSV in config/products/)")
+    parser.add_argument("image_folder", nargs="?", help="Folder containing images to process")
     parser.add_argument("--output", "-o", default=None, help="Output CSV path (default: batch_results_{code}_{timestamp}.csv)")
     parser.add_argument("--camera", "-c", default=None, help="Force all images to use this camera name")
     parser.add_argument("--save-annotated", "-s", action="store_true", help="Save annotated result images to output/batch_annotated/")
+    parser.add_argument("--cli", action="store_true", help="Run in CLI mode instead of GUI")
     args = parser.parse_args()
+
+    if not args.cli and (args.product_code is None or args.image_folder is None):
+        from batch_gui import main as gui_main
+        gui_main()
+        return
 
     csv_path = f"config/products/{args.product_code}.csv"
     print(f"[LOAD] Product CSV: {csv_path}")
